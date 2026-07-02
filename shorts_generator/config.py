@@ -37,7 +37,7 @@ def reload_app_settings() -> None:
     """Refresh dynamic settings saved from the web status page."""
     global _APP_SETTINGS
     global MUAPI_API_KEY, TRANSCRIBER_PROVIDER, OPENAI_API_KEY, GEMINI_API_KEY
-    global LLM_PROVIDER, SARVAM_API_KEY, WEB_PIPELINE_MODE
+    global LLM_PROVIDER, SARVAM_API_KEY, WEB_PIPELINE_MODE, PODCAST_AI_PROVIDER
 
     _APP_SETTINGS = _load_app_settings()
     MUAPI_API_KEY = _setting("MUAPI_API_KEY")
@@ -47,6 +47,7 @@ def reload_app_settings() -> None:
     LLM_PROVIDER = _setting("LLM_PROVIDER", "openai").lower()
     SARVAM_API_KEY = _setting("SARVAM_API_KEY")
     WEB_PIPELINE_MODE = _setting("WEB_PIPELINE_MODE", "local").lower()
+    PODCAST_AI_PROVIDER = _setting("PODCAST_AI_PROVIDER", "openai").lower()
 
 
 MUAPI_BASE_URL = os.getenv("MUAPI_BASE_URL", "https://api.muapi.ai/api/v1").rstrip("/")
@@ -124,3 +125,17 @@ def require_sarvam_key() -> str:
             "SARVAM_API_KEY is not set. Add it to your .env file or export it as an env var."
         )
     return SARVAM_API_KEY
+
+
+# Podcast -> reel batch workflow settings (episodes/segments/clips review, see
+# shorts_generator/podcast/). PODCAST_AI_PROVIDER is hot-reloadable from the
+# web Status page like LLM_PROVIDER; the CLI command/model vars are env-only,
+# matching how YTDLP_PLAYER_CLIENTS etc. are handled.
+PODCAST_GEMINI_CLI_COMMAND = os.getenv("PODCAST_GEMINI_CLI_COMMAND", "gemini")
+PODCAST_GEMINI_CLI_MODEL = os.getenv("PODCAST_GEMINI_CLI_MODEL", "gemini-1.5-pro")
+PODCAST_CODEX_CLI_COMMAND = os.getenv("PODCAST_CODEX_CLI_COMMAND", "codex")
+PODCAST_CODEX_CLI_MODEL = os.getenv("PODCAST_CODEX_CLI_MODEL", "gpt-4o")
+PODCAST_DEFAULT_TARGET_REEL_COUNT = int(os.getenv("PODCAST_DEFAULT_TARGET_REEL_COUNT", "100"))
+PODCAST_PREFERENCE_LEARNING_ENABLED = (
+    os.getenv("PODCAST_PREFERENCE_LEARNING_ENABLED", "true").strip().lower() == "true"
+)

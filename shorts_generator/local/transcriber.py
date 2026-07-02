@@ -1,8 +1,10 @@
-"""Local transcription via faster-whisper or Sarvam AI.
+"""Local transcription via faster-whisper, Sarvam AI, or the OpenAI hosted
+Whisper HTTP API.
 
 Reads a local media file and returns the same shape the highlight generator
 expects: {duration, segments[start, end, text]}.
 """
+import json
 import os
 import re
 import shutil
@@ -22,6 +24,7 @@ from ..config import (
     SARVAM_STT_MODE,
     SARVAM_STT_MODEL,
     TRANSCRIBER_PROVIDER,
+    require_openai_key,
     require_sarvam_key,
 )
 
@@ -320,6 +323,114 @@ def _transcribe_sarvam(media_path: str, language: Optional[str] = None) -> Dict:
     return {"duration": duration, "segments": segments}
 
 
+def _ffprobe_cmd() -> str:
+    return shutil.which("ffprobe") or "ffprobe"
+
+
+def _extract_audio_for_whisper_api(media_path: str, output_path: str) -> None:
+    cmd = [
+        _ffmpeg_cmd(), "-y", "-loglevel", "error",
+        "-i", media_path,
+        "-vn",
+        "-acodec", "libmp3lame",
+        "-ar", "16000",
+        "-ac", "1",
+        "-b:a", "64k",
+        output_path,
+    ]
+    subprocess.run(cmd, stdin=subprocess.DEVNULL, check=True)
+
+
+def _whisper_api_audio_duration(audio_path: str) -> float:
+    cmd = [
+        _ffprobe_cmd(), "-v", "error",
+        "-show_entries", "format=duration",
+        "-of", "json", audio_path,
+    ]
+    try:
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+        info = json.loads(result.stdout)
+        return float(info.get("format", {}).get("duration", 0))
+    except Exception:
+        return 0.0
+
+
+def _post_whisper_api_chunk(audio_path: str, language: Optional[str]) -> Dict:
+    import requests
+
+    url = "https://api.openai.com/v1/audio/transcriptions"
+    headers = {"Authorization": f"Bearer {require_openai_key()}"}
+    data = {
+        "model": "whisper-1",
+        "response_format": "verbose_json",
+        "timestamp_granularities[]": "segment",
+    }
+    if language and language != "auto":
+        data["language"] = language
+
+    with open(audio_path, "rb") as audio_file:
+        response = requests.post(
+            url, headers=headers, data=data,
+            files={"file": audio_file}, timeout=300,
+        )
+    response.raise_for_status()
+    return response.json()
+
+
+def _transcribe_whisper_api(media_path: str, language: Optional[str] = None) -> Dict:
+    """OpenAI hosted Whisper HTTP API (ported from the ReelMaker prototype's
+    whisper_transcription.py, folding in audio extraction + 25MB chunking).
+    Returns the same {duration, segments:[{start,end,text}]} shape as the
+    faster-whisper and Sarvam providers above."""
+    print(f"[transcribe/whisper_api] extracting audio from {media_path}", flush=True)
+    with tempfile.TemporaryDirectory(prefix="whisper-api-") as tmp:
+        tmp_path = Path(tmp)
+        audio_path = tmp_path / "audio.mp3"
+        _extract_audio_for_whisper_api(media_path, str(audio_path))
+
+        segments: List[Dict] = []
+        audio_size = audio_path.stat().st_size
+
+        if audio_size <= 24 * 1024 * 1024:
+            payload = _post_whisper_api_chunk(str(audio_path), language)
+            for seg in payload.get("segments", []):
+                segments.append({
+                    "start": float(seg["start"]),
+                    "end": float(seg["end"]),
+                    "text": str(seg.get("text", "")).strip(),
+                })
+        else:
+            print("[transcribe/whisper_api] audio >24MB, splitting into 10-minute chunks", flush=True)
+            total_duration = _whisper_api_audio_duration(str(audio_path))
+            chunk_seconds = 600.0
+            offset = 0.0
+            chunk_index = 0
+            while offset < total_duration:
+                chunk_path = tmp_path / f"chunk_{chunk_index}.mp3"
+                cmd = [
+                    _ffmpeg_cmd(), "-y", "-loglevel", "error",
+                    "-ss", str(offset), "-i", str(audio_path), "-t", str(chunk_seconds),
+                    "-acodec", "libmp3lame", "-ar", "16000", "-ac", "1", "-b:a", "64k",
+                    str(chunk_path),
+                ]
+                subprocess.run(cmd, stdin=subprocess.DEVNULL, check=True)
+                if chunk_path.exists() and chunk_path.stat().st_size > 0:
+                    print(f"[transcribe/whisper_api] chunk {chunk_index + 1}", flush=True)
+                    payload = _post_whisper_api_chunk(str(chunk_path), language)
+                    for seg in payload.get("segments", []):
+                        segments.append({
+                            "start": offset + float(seg["start"]),
+                            "end": offset + float(seg["end"]),
+                            "text": str(seg.get("text", "")).strip(),
+                        })
+                offset += chunk_seconds
+                chunk_index += 1
+
+    duration = segments[-1]["end"] if segments else 0.0
+    print(f"[transcribe/whisper_api] {len(segments)} segments, {duration:.0f}s of audio", flush=True)
+    return {"duration": duration, "segments": segments}
+
+
 def _resolve_device() -> str:
     if LOCAL_WHISPER_DEVICE != "auto":
         return LOCAL_WHISPER_DEVICE
@@ -361,9 +472,14 @@ def transcribe_local(media_path: str, language: Optional[str] = None, out_dir: O
         cache_path = _write_srt_cache(media_path, transcript, out_dir=out_dir)
         print(f"[transcribe/sarvam] wrote cache: {cache_path}", flush=True)
         return transcript
+    if provider == "whisper_api":
+        transcript = _transcribe_whisper_api(media_path, language=language)
+        cache_path = _write_srt_cache(media_path, transcript, out_dir=out_dir)
+        print(f"[transcribe/whisper_api] wrote cache: {cache_path}", flush=True)
+        return transcript
     if provider != "whisper":
         raise RuntimeError(
-            f"Unknown TRANSCRIBER_PROVIDER={provider!r}. Use 'whisper' or 'sarvam'."
+            f"Unknown TRANSCRIBER_PROVIDER={provider!r}. Use 'whisper', 'sarvam', or 'whisper_api'."
         )
 
     try:

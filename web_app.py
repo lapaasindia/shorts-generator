@@ -38,6 +38,7 @@ import shorts_generator.config as generator_config
 from shorts_generator import generate_shorts
 from shorts_generator.local.templates import list_templates, normalize_template_ids
 from shorts_generator import social_publish
+from podcast_routes import register_podcast_routes
 
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -1563,6 +1564,10 @@ def get_calendar():
             })
     return jsonify({"events": events})
 
+
+# Podcast -> reel batch workflow (separate standalone page at /podcast; does
+# not touch any existing route, template, or static asset).
+register_podcast_routes(app, login_required, _current_user)
 
 # Start the scheduler thread once, at import time.
 threading.Thread(target=_scheduler_loop, daemon=True).start()

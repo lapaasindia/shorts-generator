@@ -40,6 +40,47 @@ def build_edit_parts(highlight: Dict, nonlinear: bool = True) -> List[Dict]:
     return parts
 
 
+def build_edit_parts_from_structure(
+    hook_segment: Dict,
+    context_segments: List[Dict],
+    context_order: List[int],
+    return_to_hook: bool = False,
+    return_to_hook_max_seconds: float = 5.0,
+) -> List[Dict]:
+    """Build edit_parts from a podcast-batch AI response's hook+context structure.
+
+    Unlike build_edit_parts() (which derives a hook window from a single
+    highlight's own start/end range), this accepts an explicit hook segment
+    plus an arbitrary, independently-ordered list of context segments that
+    need not be contiguous with the hook or with each other. Returns the same
+    [{start_time, end_time, role}] shape prepare_reel() produces, so
+    local/clipper.py's _assemble_parts()/crop_clip_local() can consume it
+    unchanged.
+    """
+    hook_start = float(hook_segment["start_time"])
+    hook_end = max(hook_start, float(hook_segment["end_time"]))
+    parts = [_part(hook_start, hook_end, "cold_open")]
+
+    for index in context_order:
+        if not isinstance(index, int) or index < 0 or index >= len(context_segments):
+            continue
+        segment = context_segments[index]
+        try:
+            seg_start = float(segment["start_time"])
+            seg_end = float(segment["end_time"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if seg_end - seg_start < MIN_PART_SECONDS:
+            continue
+        parts.append(_part(seg_start, seg_end, "context"))
+
+    if return_to_hook:
+        repeat_end = min(hook_end, hook_start + max(return_to_hook_max_seconds, MIN_PART_SECONDS))
+        parts.append(_part(hook_start, repeat_end, "hook_repeat"))
+
+    return parts
+
+
 def _caption_segments(parts: Iterable[Dict], transcript: Dict) -> List[Dict]:
     source_segments = transcript.get("segments") or []
     captions: List[Dict] = []

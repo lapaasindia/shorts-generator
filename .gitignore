@@ -19,3 +19,9 @@ youtube_cookies.txt
 
 # Persistent data volume directory containing whisper models
 data/
+
+# Podcast -> reel batch workflow runtime data (see shorts_generator/podcast/)
+podcast.db
+podcast_clips/
+podcast_episodes/
+podcast_cache/

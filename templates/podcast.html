@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Podcast Studio</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='podcast.css') }}">
+  </head>
+  <body>
+    <div class="ps-shell">
+      <aside class="ps-sidebar">
+        <a class="ps-brand" href="/">&larr; Shorts Console</a>
+        <p class="ps-title">Podcast Studio</p>
+        <nav class="ps-nav">
+          <a class="ps-nav-link active" data-tab="episodes" href="#episodes">Episodes</a>
+          <a class="ps-nav-link" data-tab="review" href="#review">Review</a>
+          <a class="ps-nav-link" data-tab="clips" href="#clips">Clips</a>
+          <a class="ps-nav-link" data-tab="performance" href="#performance">Performance</a>
+          <a class="ps-nav-link" data-tab="preferences" href="#preferences">Preferences</a>
+        </nav>
+      </aside>
+
+      <main class="ps-main">
+        <section id="tab-episodes" class="ps-tab">
+          <h1>Episodes</h1>
+
+          <form id="episode-form" class="ps-card">
+            <div class="ps-field">
+              <label for="ep-title">Episode title</label>
+              <input type="text" id="ep-title" name="title" required placeholder="e.g. Episode 42 - The Comeback">
+            </div>
+            <div class="ps-row">
+              <div class="ps-field">
+                <label for="ep-source-url">YouTube URL (optional if uploading a file)</label>
+                <input type="url" id="ep-source-url" name="source_url" placeholder="https://youtube.com/watch?v=...">
+              </div>
+              <div class="ps-field">
+                <label for="ep-video-file">Or upload video</label>
+                <input type="file" id="ep-video-file" name="video_file" accept=".mp4,.mov,.m4v,.mkv,.webm,.avi">
+              </div>
+            </div>
+            <div class="ps-field">
+              <label for="ep-subtitle-file">Subtitle file (optional, .srt/.vtt — skips auto-transcription)</label>
+              <input type="file" id="ep-subtitle-file" name="subtitle_file" accept=".srt,.vtt">
+            </div>
+            <div class="ps-field" style="max-width: 200px;">
+              <label for="ep-target-count">Target reel count</label>
+              <input type="number" id="ep-target-count" name="target_reel_count" value="100" min="1" max="500">
+            </div>
+
+            <div class="ps-field">
+              <div class="ps-template-section-label">
+                <label>Quick preset</label>
+                <span class="ps-empty" id="preset-count"></span>
+              </div>
+              <input type="hidden" id="ep-preset" name="preset_id" value="sudo">
+              <div class="ps-template-grid" id="preset-grid">
+                <p class="ps-empty">Loading presets&hellip;</p>
+              </div>
+            </div>
+
+            <div class="ps-field">
+              <div class="ps-template-section-label">
+                <label>Edit template</label>
+                <span class="ps-empty" id="template-count"></span>
+              </div>
+              <input type="hidden" id="ep-template" name="edit_template_id" value="julian">
+              <div class="ps-template-grid" id="template-grid">
+                <p class="ps-empty">Loading templates&hellip;</p>
+              </div>
+            </div>
+
+            <button type="submit" class="ps-btn">Create episode</button>
+            <span id="episode-form-error" class="ps-empty"></span>
+          </form>
+
+          <div id="episode-list" class="ps-grid">
+            <p class="ps-empty">Loading episodes&hellip;</p>
+          </div>
+        </section>
+
+        <section id="tab-review" class="ps-tab hidden">
+          <h1>Review segments</h1>
+          <div class="ps-field" style="max-width: 360px;">
+            <label for="review-episode-select">Episode</label>
+            <select id="review-episode-select"></select>
+          </div>
+          <div id="segment-list" class="ps-list">
+            <p class="ps-empty">Pick an episode to review its segments.</p>
+          </div>
+        </section>
+
+        <section id="tab-clips" class="ps-tab hidden">
+          <h1>Clips</h1>
+          <div class="ps-field" style="max-width: 360px;">
+            <label for="clips-episode-select">Episode</label>
+            <select id="clips-episode-select"></select>
+          </div>
+          <div id="clip-grid" class="ps-grid">
+            <p class="ps-empty">Pick an episode to see its generated clips.</p>
+          </div>
+        </section>
+
+        <section id="tab-performance" class="ps-tab hidden">
+          <h1>Performance</h1>
+          <p class="ps-empty">Pulled from the same published-post analytics as the main dashboard.</p>
+          <div id="performance-stats" class="ps-stats-row"></div>
+          <canvas id="performance-chart" width="900" height="320"></canvas>
+        </section>
+
+        <section id="tab-preferences" class="ps-tab hidden">
+          <h1>Preferences</h1>
+          <div id="preferences-panel" class="ps-card">
+            <p class="ps-empty">Loading&hellip;</p>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <script src="{{ url_for('static', filename='podcast.js') }}"></script>
+  </body>
+</html>
