@@ -1,0 +1,50 @@
+{
+  "ai_provider": {
+    "active": "manual",
+    "google_cli": {
+      "enabled": false,
+      "model": "gemini-1.5-pro",
+      "command": "gemini"
+    },
+    "codex_cli": {
+      "enabled": false,
+      "model": "gpt-4o",
+      "command": "codex"
+    },
+    "openai_api": {
+      "enabled": false,
+      "api_key": "",
+      "model": "gpt-4o"
+    },
+    "manual": {
+      "enabled": true
+    }
+  },
+  "video": {
+    "default_target_reels": 100,
+    "min_clip_duration": 15,
+    "max_clip_duration": 90,
+    "preferred_durations": [
+      15,
+      30,
+      45,
+      60
+    ],
+    "aspect_ratio": "9:16",
+    "quality_preset": "high"
+  },
+  "creative": {
+    "active_quick_preset_id": "sudo",
+    "active_edit_template_id": "julian"
+  },
+  "publishing": {
+    "youtube": {
+      "enabled": false,
+      "channel_id": ""
+    },
+    "instagram": {
+      "enabled": false,
+      "account_id": ""
+    }
+  }
+}

@@ -218,11 +218,46 @@
             </form>
           </div>
         </div>
-        {% elif not ok and 'publishing' in name %}
+        {% elif 'publishing' in name %}
         <div class="inline-setup hidden" id="{{ setup_id }}" data-setup-panel>
           <div class="inline-setup-inner">
             <h2>{{ name }} setup</h2>
-            <p>Publishing needs platform OAuth credentials configured on the server. After credentials are added, open the Social page to connect the account.</p>
+            {% if is_admin %}
+            <p>Save the official OAuth app credentials, then open Social Connects and authorize the account in Safari. Blank secret fields keep the saved value.</p>
+            <form method="post" action="{{ url_for('save_social_settings') }}">
+              <div class="setup-grid">
+                {% if name == 'YouTube publishing' %}
+                <div class="setup-field">
+                  <label for="google_client_id_{{ loop.index }}">Google Client ID</label>
+                  <input id="google_client_id_{{ loop.index }}" name="google_client_id" type="text" autocomplete="off" placeholder="{{ 'Client ID saved' if settings_state.google_client_id_saved else 'Google OAuth client ID' }}">
+                </div>
+                <div class="setup-field">
+                  <label for="google_client_secret_{{ loop.index }}">Google Client Secret</label>
+                  <input id="google_client_secret_{{ loop.index }}" name="google_client_secret" type="password" autocomplete="off" placeholder="{{ 'Secret saved' if settings_state.google_client_secret_saved else 'Google OAuth client secret' }}">
+                </div>
+                {% else %}
+                <div class="setup-field">
+                  <label for="meta_app_id_{{ loop.index }}">Meta App ID</label>
+                  <input id="meta_app_id_{{ loop.index }}" name="meta_app_id" type="text" inputmode="numeric" autocomplete="off" placeholder="{{ 'App ID saved' if settings_state.meta_app_id_saved else 'Meta App ID' }}">
+                </div>
+                <div class="setup-field">
+                  <label for="meta_app_secret_{{ loop.index }}">Meta App Secret</label>
+                  <input id="meta_app_secret_{{ loop.index }}" name="meta_app_secret" type="password" autocomplete="off" placeholder="{{ 'Secret saved' if settings_state.meta_app_secret_saved else 'Meta App Secret' }}">
+                </div>
+                {% endif %}
+                <div class="setup-field">
+                  <label for="public_base_url_{{ loop.index }}">Public app URL</label>
+                  <input id="public_base_url_{{ loop.index }}" name="public_base_url" type="url" autocomplete="url" value="{{ settings_state.public_base_url }}" placeholder="https://shorts.lapaas.com">
+                </div>
+              </div>
+              <div class="setup-actions">
+                <span class="setup-note">Callback: /oauth/{{ 'youtube' if name == 'YouTube publishing' else ('instagram' if name == 'Instagram publishing' else 'facebook') }}/callback</span>
+                <button class="save-btn" type="submit">Save OAuth setup</button>
+              </div>
+            </form>
+            {% else %}
+            <p>A workspace admin must add the OAuth app credentials. After that, any signed-in workspace member can connect the Facebook Page or Instagram professional account.</p>
+            {% endif %}
           </div>
         </div>
         {% endif %}
@@ -241,30 +276,6 @@
       </div>
       {% endif %}
     </div>
-    <script>
-      function openSetupPanel(id) {
-        var panel = document.getElementById(id);
-        if (!panel) return;
-        document.querySelectorAll('[data-setup-panel]').forEach(function(item) {
-          if (item.id !== id) item.classList.add('hidden');
-        });
-        document.querySelectorAll('[data-setup-trigger]').forEach(function(button) {
-          button.setAttribute('aria-expanded', button.getAttribute('data-setup-trigger') === id ? 'true' : 'false');
-        });
-        panel.classList.remove('hidden');
-        panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-      }
-
-      document.querySelectorAll('[data-setup-trigger]').forEach(function(button) {
-        button.addEventListener('click', function() {
-          openSetupPanel(button.getAttribute('data-setup-trigger'));
-        });
-      });
-
-      if (window.location.hash) {
-        var id = window.location.hash.slice(1);
-        if (id) setTimeout(function() { openSetupPanel(id); }, 80);
-      }
-    </script>
+    <script src="{{ url_for('static', filename='status.js', v='v1') }}"></script>
   </body>
 </html>

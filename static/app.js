@@ -25,6 +25,10 @@ const renderEstimate = document.querySelector("#renderEstimate");
 const renderEstimateMirror = document.querySelector("#renderEstimateMirror");
 const recommendedTemplates = document.querySelector("#recommendedTemplates");
 const selectAllTemplates = document.querySelector("#selectAllTemplates");
+const templateSearch = document.querySelector("#templateSearch");
+const templateCategory = document.querySelector("#templateCategory");
+const templateEmpty = document.querySelector("#templateEmpty");
+const templateCards = [...document.querySelectorAll(".template-option")];
 
 let pollTimer = null;
 let progressTimer = null;
@@ -57,6 +61,16 @@ function showSection(name) {
   if (name === "compare") loadCompareSelectors();
 }
 
+function routeFromLocation() {
+  const hash = (window.location.hash || "#create").split("?")[0];
+  const section = hash.replace("#", "");
+  if (["calendar", "social", "insights", "compare"].includes(section)) {
+    showSection(section);
+  } else {
+    showSection("create");
+  }
+}
+
 document.querySelectorAll(".nav-link[data-section]").forEach(link => {
   link.addEventListener("click", e => {
     const section = link.dataset.section;
@@ -86,6 +100,8 @@ document.querySelectorAll(".nav-link[data-section]").forEach(link => {
     history.pushState(null, "", hash);
   });
 });
+window.addEventListener("popstate", routeFromLocation);
+window.addEventListener("hashchange", routeFromLocation);
 
 // ─── Feature pills (tool-row) → jump to the matching control ──────────────────
 (function wireToolPills() {
@@ -460,6 +476,23 @@ if (selectAllTemplates) {
     updateTemplateSummary();
   });
 }
+
+
+function filterTemplates() {
+  const query = (templateSearch ? templateSearch.value : "").trim().toLowerCase();
+  const category = templateCategory ? templateCategory.value : "all";
+  let visible = 0;
+  templateCards.forEach(function(card) {
+    const categoryMatch = category === "all" || card.dataset.category === category;
+    const searchMatch = !query || (card.dataset.search || "").includes(query);
+    const show = categoryMatch && searchMatch;
+    card.classList.toggle("hidden", !show);
+    if (show) visible += 1;
+  });
+  if (templateEmpty) templateEmpty.classList.toggle("hidden", visible !== 0);
+}
+if (templateSearch) templateSearch.addEventListener("input", filterTemplates);
+if (templateCategory) templateCategory.addEventListener("change", filterTemplates);
 if (refreshJobsButton) {
   refreshJobsButton.addEventListener("click", function() {
     loadRecentJobs().catch(function(e) { if (logOutput) logOutput.textContent = e.message; });
@@ -756,14 +789,28 @@ window.connectSocial = async function(platform) {
   });
   const data = await r.json();
   if (data.ok && data.auth_url) {
-    // Hand off to the platform's real OAuth consent screen.
-    window.location.href = data.auth_url;
+    // On macOS the explicit Safari scheme moves OAuth out of an installed or
+    // embedded app. The signed callback state is browser-session independent.
+    const isMac = /Macintosh|Mac OS X/i.test(navigator.userAgent);
+    if (isMac && data.safari_auth_url) {
+      window.location.href = data.safari_auth_url;
+    } else {
+      const authWindow = window.open(data.auth_url, "_blank", "noopener,noreferrer");
+      if (!authWindow) window.location.href = data.auth_url;
+    }
   } else if (data.error === "not_configured") {
     alert(data.message || "This platform needs server-side API credentials. See SOCIAL_SETUP.md.");
   } else {
     alert(data.message || data.error || "Could not start sign-in.");
   }
 };
+
+window.addEventListener("focus", function() {
+  if ((window.location.hash || "").startsWith("#social")) loadSocialConnections();
+});
+document.addEventListener("visibilitychange", function() {
+  if (!document.hidden && (window.location.hash || "").startsWith("#social")) loadSocialConnections();
+});
 
 window.disconnectSocial = async function(platform) {
   const r = await fetch("/api/social/disconnect", {
@@ -1050,6 +1097,8 @@ function generateSkillUpdates(postA, postB, analysisA, analysisB) {
 // ─── Init ─────────────────────────────────────────────────────────────────────
 updateSourcePanels();
 updateTemplateSummary();
+filterTemplates();
+routeFromLocation();
 setEmpty();
 setStatus("");
 loadRecentJobs().catch(function() {});

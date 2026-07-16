@@ -27,18 +27,20 @@
 
         <nav class="nav-stack">
           <span class="nav-label">Create</span>
-          <a class="nav-link active" href="#create" data-section="create"><i>⌂</i><span>Home</span></a>
-          <a class="nav-link" href="#templates" data-section="create"><i>⊞</i><span>Templates</span></a>
-          <a class="nav-link" href="#projects" data-section="create"><i>□</i><span>Projects</span></a>
+          <a class="nav-link active" href="#create" data-section="create" aria-label="Home"><i>⌂</i><span>Home</span></a>
+          <a class="nav-link" href="#templates" data-section="create" aria-label="Templates"><i>⊞</i><span>Templates</span></a>
+          <a class="nav-link" href="{{ url_for('reelmaker_studio') }}" target="_blank" rel="noopener" aria-label="Open ReelMaker Studio"><i>✦</i><span>ReelMaker</span></a>
+          <a class="nav-link" href="{{ url_for('podcast_page') }}" aria-label="Open Podcast Studio"><i>◉</i><span>Podcast</span></a>
+          <a class="nav-link" href="#projects" data-section="create" aria-label="Projects"><i>□</i><span>Projects</span></a>
           <span class="nav-label">Publish</span>
-          <a class="nav-link" href="#calendar" data-section="calendar"><i>◫</i><span>Calendar</span></a>
-          <a class="nav-link" href="#social" data-section="social"><i>◈</i><span>Social</span></a>
+          <a class="nav-link" href="#calendar" data-section="calendar" aria-label="Calendar"><i>◫</i><span>Calendar</span></a>
+          <a class="nav-link" href="#social" data-section="social" aria-label="Social connections"><i>◈</i><span>Social</span></a>
           <span class="nav-label">Learn</span>
-          <a class="nav-link" href="#insights" data-section="insights"><i>≋</i><span>Insights</span></a>
-          <a class="nav-link" href="#compare" data-section="compare"><i>⇌</i><span>Compare</span></a>
+          <a class="nav-link" href="#insights" data-section="insights" aria-label="Insights"><i>≋</i><span>Insights</span></a>
+          <a class="nav-link" href="#compare" data-section="compare" aria-label="Compare"><i>⇌</i><span>Compare</span></a>
           <span class="nav-label">Review</span>
-          <a class="nav-link" href="#outputs" data-section="create"><i>▷</i><span>Renders</span></a>
-          <a class="nav-link" href="#runLog" data-section="create"><i>≡</i><span>Run Log</span></a>
+          <a class="nav-link" href="#outputs" data-section="create" aria-label="Renders"><i>▷</i><span>Renders</span></a>
+          <a class="nav-link" href="#runLog" data-section="create" aria-label="Run log"><i>≡</i><span>Run Log</span></a>
         </nav>
 
         <div class="sidebar-bottom">
@@ -175,15 +177,37 @@
                             <button class="text-button compact" type="button" id="selectAllTemplates">All {{ reel_templates|length }}</button>
                           </div>
                         </div>
+                        <div class="template-toolbar" aria-label="Filter editing templates">
+                          <label class="template-search">
+                            <span>Find a style</span>
+                            <input id="templateSearch" type="search" placeholder="Search style, use case, or layout" autocomplete="off">
+                          </label>
+                          <label class="template-category">
+                            <span>Collection</span>
+                            <select id="templateCategory">
+                              <option value="all">All collections</option>
+                              <option value="looks">Signature looks</option>
+                              <option value="talking_head">Talking head</option>
+                              <option value="business">Business</option>
+                              <option value="ai_tech">AI &amp; tech</option>
+                              <option value="podcast">Podcast</option>
+                              <option value="cinematic">Cinematic</option>
+                            </select>
+                          </label>
+                        </div>
                         <div class="template-grid">
                           {% for template in reel_templates %}
-                            <label class="template-option" style="--template-accent: {{ template.accent }}; --template-surface: {{ template.surface }}; --template-font: {{ template.font }}">
+                            <label class="template-option layout-{{ template.master_layout or 'signature_look' }}"
+                              data-category="{{ template.category or 'looks' }}"
+                              data-search="{{ template.name|lower }} {{ template.signal|lower }} {{ template.layout_label|default('')|lower }}"
+                              style="--template-accent: {{ template.accent }}; --template-surface: {{ template.surface }}; --template-font: {{ template.font }}">
                               <input type="checkbox" name="template_ids" value="{{ template.id }}" {% if template.id == 'fanpage-gold' %}checked{% endif %}>
                               <span class="template-preview" aria-hidden="true"><i></i><b></b><em></em></span>
-                              <span class="template-copy"><strong>{{ template.name }}</strong><small>{{ template.signal }}</small></span>
+                              <span class="template-copy"><strong>{{ template.name }}</strong><small>{{ template.signal }}</small>{% if template.layout_label %}<span>{{ template.layout_label }}</span>{% endif %}</span>
                             </label>
                           {% endfor %}
                         </div>
+                        <p class="template-empty hidden" id="templateEmpty">No templates match this filter.</p>
                       </section>
                     </div>
                   </details>
@@ -316,7 +340,7 @@
                 </div>
                 <div class="social-card-body" id="yt-body">
                   <p class="social-desc">Sign in with Google to publish Shorts directly, auto-sync views &amp; likes, and learn from what goes viral.</p>
-                  <p class="social-setup hidden" id="yt-setup">⚙ Server setup required — add Google OAuth credentials (see SOCIAL_SETUP.md) to enable real sign-in.</p>
+                  <p class="social-setup hidden" id="yt-setup">⚙ Server setup required — <a href="/status#setup-youtube-publishing">add Google OAuth credentials</a> to enable real sign-in.</p>
                   <button class="connect-btn yt-btn" onclick="connectSocial('youtube')">Sign in with Google</button>
                 </div>
                 <div class="social-card-connected hidden" id="yt-connected">
@@ -341,7 +365,7 @@
                 </div>
                 <div class="social-card-body" id="ig-body">
                   <p class="social-desc">Connect an Instagram Business account to publish Reels, auto-sync plays &amp; likes, and optimize your strategy.</p>
-                  <p class="social-setup hidden" id="ig-setup">⚙ Server setup required — add Meta app credentials (see SOCIAL_SETUP.md) and link an IG Business account.</p>
+                  <p class="social-setup hidden" id="ig-setup">⚙ Server setup required — <a href="/status#setup-instagram-publishing">add Meta app credentials</a> and link an Instagram professional account.</p>
                   <button class="connect-btn ig-btn" onclick="connectSocial('instagram')">Connect Instagram</button>
                 </div>
                 <div class="social-card-connected hidden" id="ig-connected">
@@ -366,7 +390,7 @@
                 </div>
                 <div class="social-card-body" id="fb-body">
                   <p class="social-desc">Connect a Facebook Page to publish videos, monitor performance, and learn from top-performing content.</p>
-                  <p class="social-setup hidden" id="fb-setup">⚙ Server setup required — add Meta app credentials (see SOCIAL_SETUP.md) to enable Page publishing.</p>
+                  <p class="social-setup hidden" id="fb-setup">⚙ Server setup required — <a href="/status#setup-facebook-publishing">add Meta app credentials</a> to enable Page publishing.</p>
                   <button class="connect-btn fb-btn" onclick="connectSocial('facebook')">Connect Facebook</button>
                 </div>
                 <div class="social-card-connected hidden" id="fb-connected">
@@ -382,7 +406,7 @@
             <div class="social-tips">
               <div class="tips-header"><span>◉</span> How publishing &amp; analytics work</div>
               <ul>
-                <li>Click Connect to sign in via the platform's official OAuth — tokens are stored securely on the server.</li>
+                <li>Click Connect to sign in via the platform's official OAuth — on macOS the consent screen opens in Safari, and tokens are stored securely on the server.</li>
                 <li>Schedule reels from the <strong>Calendar</strong>; the server publishes them automatically at the set time.</li>
                 <li>Published posts auto-appear in <strong>Insights</strong>; hit <strong>Sync analytics</strong> to pull live views/likes.</li>
                 <li>The AI then surfaces what's working in <strong>Compare</strong>.</li>

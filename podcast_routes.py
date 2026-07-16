@@ -10,7 +10,7 @@ import, since web_app.py is the one that imports this module.
 import os
 import threading
 from pathlib import Path
-from typing import Dict
+from typing import Dict, Optional
 
 from flask import Flask, jsonify, render_template, request, send_file
 from werkzeug.utils import secure_filename
@@ -59,6 +59,13 @@ def _write_srt(transcript: dict, path: str) -> None:
     Path(path).write_text("\n".join(lines), encoding="utf-8")
 
 
+def _utc_isoformat(value) -> Optional[str]:
+    """Serialize a naive UTC datetime (all timestamps in this module come from
+    datetime.utcnow()) with an explicit 'Z' so JS's Date parser doesn't
+    misread it as local time."""
+    return value.isoformat() + "Z" if value else None
+
+
 def _episode_to_dict(episode: Episode) -> dict:
     return {
         "id": episode.id,
@@ -74,8 +81,8 @@ def _episode_to_dict(episode: Episode) -> dict:
         "target_reel_count": episode.target_reel_count,
         "actual_reel_count": episode.actual_reel_count,
         "error_message": episode.error_message,
-        "created_at": episode.created_at.isoformat() if episode.created_at else None,
-        "processed_at": episode.processed_at.isoformat() if episode.processed_at else None,
+        "created_at": _utc_isoformat(episode.created_at),
+        "processed_at": _utc_isoformat(episode.processed_at),
     }
 
 

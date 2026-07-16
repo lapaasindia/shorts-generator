@@ -362,6 +362,20 @@ def _pretty_layout(layout: str) -> str:
     return " ".join(part.capitalize() for part in str(layout).split("_"))
 
 
+_LAYOUT_NAMES = {
+    "center_host_top_headline": "Center Stage",
+    "left_host_right_broll": "Split Focus",
+    "right_host_left_broll": "Reverse Split",
+    "top_video_bottom_host": "Stacked Story",
+    "floating_facecam": "Floating Camera",
+    "pip_news": "Newsroom PiP",
+    "greenscreen": "Context Key",
+    "screen_plus_facecam": "Screen Walkthrough",
+    "documentary": "Documentary Cut",
+    "comparison": "Versus Board",
+}
+
+
 def _load_pack_templates() -> List[Dict]:
     if not _PACK_PATH.exists():
         return []
@@ -372,6 +386,7 @@ def _load_pack_templates() -> List[Dict]:
         return []
 
     per_category_index: Dict[str, int] = {}
+    per_layout_index: Dict[str, int] = {}
     out: List[Dict] = []
     for entry in data.get("templates", []):
         category = entry.get("category", "")
@@ -380,17 +395,24 @@ def _load_pack_templates() -> List[Dict]:
         per_category_index[category] = idx + 1
         accents = style["accents"]
         accent = accents[idx % len(accents)]
+        master_layout = str(entry.get("master_layout", ""))
+        layout_label = _LAYOUT_NAMES.get(master_layout, _pretty_layout(master_layout) or "Editorial Frame")
+        layout_key = f"{category}:{master_layout}"
+        layout_variant = per_layout_index.get(layout_key, 0) + 1
+        per_layout_index[layout_key] = layout_variant
+        variant_suffix = "" if layout_variant == 1 else f" {layout_variant}"
         out.append({
             "id": str(entry.get("template_id", f"pack{idx}")).lower(),
-            "name": entry.get("name", "Reel template"),
-            "signal": f"{style['label']} · {_pretty_layout(entry.get('master_layout', ''))}",
+            "name": f"{style['label']} · {layout_label}{variant_suffix}",
+            "signal": f"{style['label']} editing system",
             "accent": accent,
             "surface": style["surface"],
             "font": style["font"],
             "filter": style["filter"],
-            # Preserved layout metadata (not used by the ffmpeg grade yet).
             "category": category,
-            "master_layout": entry.get("master_layout", ""),
+            "category_label": style["label"],
+            "master_layout": master_layout,
+            "layout_label": layout_label,
             "aspect_ratios": entry.get("aspect_ratios", {}),
             "layers": entry.get("layers", []),
             "animations": entry.get("animations", []),
@@ -466,6 +488,15 @@ def write_ass_overlay(
     margin_side = max(56, round(width * 0.065))
     caption_margin = max(150, round(height * 0.12))
     hook_margin = max(120, round(height * 0.085))
+    master_layout = str(template.get("master_layout") or "")
+    hook_alignment = {
+        "left_host_right_broll": 7,
+        "right_host_left_broll": 9,
+        "screen_plus_facecam": 7,
+        "comparison": 8,
+    }.get(master_layout, 8)
+    if master_layout in {"documentary", "cinema_black"}:
+        hook_margin = max(hook_margin, round(height * 0.12))
 
     lines = [
         "[Script Info]",
@@ -479,7 +510,7 @@ def write_ass_overlay(
         "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, "
         "Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, "
         "Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
-        f"Style: Hook,Arial,{hook_size},{font},{font},{surface},{surface},-1,0,0,0,100,100,0,0,3,{outline},0,8,{margin_side},{margin_side},{hook_margin},1",
+        f"Style: Hook,Arial,{hook_size},{font},{font},{surface},{surface},-1,0,0,0,100,100,0,0,3,{outline},0,{hook_alignment},{margin_side},{margin_side},{hook_margin},1",
         f"Style: Caption,Arial,{caption_size},&H00FFFFFF,&H00FFFFFF,&H00111111,&H8A000000,-1,0,0,0,100,100,0,0,1,{outline + 2},1,2,{margin_side},{margin_side},{caption_margin},1",
         f"Style: Accent,Arial,{caption_size},{accent},{accent},&H00111111,&H8A000000,-1,0,0,0,100,100,0,0,1,{outline + 2},1,2,{margin_side},{margin_side},{caption_margin},1",
         "",
@@ -522,6 +553,36 @@ def render_target_size(aspect_ratio: str, upscale: bool = False) -> tuple[int, i
 
 def _escape_filter_path(path: str) -> str:
     return path.replace("\\", "/").replace(":", r"\:").replace("'", r"\'")
+
+
+def _composition_filters(template: Dict[str, str], accent: str) -> List[str]:
+    """Translate pack layout metadata into visible, render-safe framing.
+
+    A single source clip cannot invent real B-roll, but these frames create the
+    promised editorial hierarchy (split, stack, PiP, documentary, comparison)
+    instead of reducing every template to the same full-screen color grade.
+    """
+    layout = str(template.get("master_layout") or "")
+    color = f"{accent}@0.82"
+    if layout == "left_host_right_broll":
+        return [f"drawbox=x=iw*0.58:y=0:w=3:h=ih:color={color}:t=fill"]
+    if layout == "right_host_left_broll":
+        return [f"drawbox=x=iw*0.42:y=0:w=3:h=ih:color={color}:t=fill"]
+    if layout == "top_video_bottom_host":
+        return [f"drawbox=x=0:y=ih*0.58:w=iw:h=3:color={color}:t=fill"]
+    if layout == "floating_facecam":
+        return [f"drawbox=x=iw*0.62:y=ih*0.09:w=iw*0.3:h=ih*0.22:color={color}:t=5"]
+    if layout == "pip_news":
+        return [f"drawbox=x=iw*0.57:y=ih*0.1:w=iw*0.36:h=ih*0.25:color={color}:t=4", f"drawbox=x=0:y=ih*0.84:w=iw:h=ih*0.16:color={accent}@0.2:t=fill"]
+    if layout == "greenscreen":
+        return [f"drawbox=x=0:y=0:w=12:h=ih:color={color}:t=fill", f"drawbox=x=iw-12:y=0:w=12:h=ih:color={color}:t=fill"]
+    if layout == "screen_plus_facecam":
+        return [f"drawbox=x=iw*0.65:y=ih*0.7:w=iw*0.27:h=ih*0.2:color={color}:t=4"]
+    if layout == "documentary":
+        return ["drawbox=x=0:y=0:w=iw:h=ih*0.075:color=black@0.9:t=fill", "drawbox=x=0:y=ih*0.925:w=iw:h=ih*0.075:color=black@0.9:t=fill"]
+    if layout == "comparison":
+        return [f"drawbox=x=iw/2-2:y=0:w=4:h=ih:color={color}:t=fill"]
+    return []
 
 
 def _upscale_video(ffmpeg: str, source_path: str, out_path: str, aspect_ratio: str) -> str:
@@ -579,6 +640,7 @@ def render_template_variant(
         f"scale={width}:{height}:force_original_aspect_ratio=increase",
         f"crop={width}:{height}",
         template["filter"],
+        *_composition_filters(template, accent),
         f"drawbox=x=0:y=ih-12:w=iw:h=12:color={accent}:t=fill",
         f"ass=filename='{_escape_filter_path(ass_path)}'",
         "fps=30",

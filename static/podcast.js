@@ -5,6 +5,8 @@
 
   const IN_PROGRESS_EPISODE_STATUSES = new Set(["pending", "downloading", "processing"]);
   let episodePollTimer = null;
+  let progressTicker = null;
+  let latestEpisodes = [];
 
   // ---------- Tabs ----------
 
@@ -42,6 +44,48 @@
     const m = Math.floor(s / 60);
     const rem = s % 60;
     return `${m}:${String(rem).padStart(2, "0")}`;
+  }
+
+  function formatDuration(totalSeconds) {
+    const s = Math.max(0, Math.round(totalSeconds));
+    const m = Math.floor(s / 60);
+    const rem = s % 60;
+    return m === 0 ? `${rem}s` : `${m}m ${String(rem).padStart(2, "0")}s`;
+  }
+
+  // Rough heuristic for total pipeline time (download + transcribe + AI rank),
+  // not a measured figure -- it's the best estimate available client-side and
+  // sharpens once the episode's audio/video duration is known post-download.
+  function estimateTotalSeconds(episode) {
+    const overhead = 25; // setup, AI provider round-trips, misc
+    if (!episode.duration) return 90; // duration not known yet -- generic placeholder scale
+    const transcribeSeconds = episode.duration * 0.6;
+    const chunkCount = Math.max(1, Math.ceil(episode.duration / 600));
+    const rankSeconds = chunkCount * 12;
+    return overhead + transcribeSeconds + rankSeconds;
+  }
+
+  const EPISODE_STAGE_LABELS = {
+    pending: "Queued",
+    downloading: "Downloading video",
+    processing: "Transcribing & ranking viral moments",
+  };
+
+  function episodeProgress(episode) {
+    const createdAtMs = episode.created_at ? new Date(episode.created_at).getTime() : Date.now();
+    const elapsedSeconds = Math.max(0, (Date.now() - createdAtMs) / 1000);
+    const totalEstimate = estimateTotalSeconds(episode);
+    // Clamp so the bar never looks stuck at 0% right after creation nor claims
+    // 100% before the server actually reports "ready".
+    const pct = Math.max(4, Math.min(96, Math.round((elapsedSeconds / totalEstimate) * 100)));
+    const remainingSeconds = Math.max(5, totalEstimate - elapsedSeconds);
+
+    return {
+      pct,
+      stageLabel: EPISODE_STAGE_LABELS[episode.status] || episode.status,
+      elapsedText: `Elapsed ${formatDuration(elapsedSeconds)}`,
+      etaText: episode.duration ? `~${formatDuration(remainingSeconds)} remaining` : "Estimating time remaining…",
+    };
   }
 
   async function fetchJson(url, options) {
@@ -149,40 +193,79 @@
     return `<span class="ps-badge ${escapeHtml(status)}">${escapeHtml(status)}</span>`;
   }
 
+  function episodeCardHtml(ep) {
+    const inProgress = IN_PROGRESS_EPISODE_STATUSES.has(ep.status);
+    const progress = inProgress ? episodeProgress(ep) : null;
+    return `
+      <div class="ps-episode-card">
+        <h3>${escapeHtml(ep.title)}</h3>
+        ${episodeStatusBadge(ep.status)}
+        <p class="ps-empty" style="margin-top:8px;">
+          ${ep.actual_reel_count || 0} / ${ep.target_reel_count || 0} segments found
+          ${ep.duration ? " · " + formatSeconds(ep.duration) : ""}
+        </p>
+        ${progress ? `
+          <div class="ps-progress">
+            <div class="ps-progress-track">
+              <div class="ps-progress-fill" style="width:${progress.pct}%;"></div>
+            </div>
+            <div class="ps-progress-meta">
+              <span>${escapeHtml(progress.stageLabel)} &middot; ${escapeHtml(progress.elapsedText)}</span>
+              <span>${escapeHtml(progress.etaText)}</span>
+            </div>
+          </div>
+        ` : ""}
+        ${ep.error_message ? `<p class="ps-empty" style="color: var(--coral);">${escapeHtml(ep.error_message)}</p>` : ""}
+      </div>
+    `;
+  }
+
   function renderEpisodes(episodes) {
     const container = document.getElementById("episode-list");
     if (!episodes.length) {
       container.innerHTML = '<p class="ps-empty">No episodes yet — create one above.</p>';
       return;
     }
-    container.innerHTML = episodes
-      .map((ep) => `
-        <div class="ps-episode-card">
-          <h3>${escapeHtml(ep.title)}</h3>
-          ${episodeStatusBadge(ep.status)}
-          <p class="ps-empty" style="margin-top:8px;">
-            ${ep.actual_reel_count || 0} / ${ep.target_reel_count || 0} segments found
-            ${ep.duration ? " · " + formatSeconds(ep.duration) : ""}
-          </p>
-          ${ep.error_message ? `<p class="ps-empty" style="color: var(--coral);">${escapeHtml(ep.error_message)}</p>` : ""}
-        </div>
-      `)
-      .join("");
+    container.innerHTML = episodes.map(episodeCardHtml).join("");
+  }
 
-    const anyInProgress = episodes.some((ep) => IN_PROGRESS_EPISODE_STATUSES.has(ep.status));
-    if (anyInProgress && !episodePollTimer) {
-      episodePollTimer = setTimeout(() => {
-        episodePollTimer = null;
-        loadEpisodes();
-      }, 4000);
-    }
+  // Re-paints progress bars/ETA every second from the last-fetched episode
+  // list (no network call) so they tick smoothly between the 4s status polls.
+  function tickEpisodeProgress() {
+    if (document.getElementById("tab-episodes").classList.contains("hidden")) return;
+    renderEpisodes(latestEpisodes);
+  }
+
+  function startProgressTicker() {
+    if (progressTicker) return;
+    progressTicker = setInterval(tickEpisodeProgress, 1000);
+  }
+
+  function stopProgressTicker() {
+    if (!progressTicker) return;
+    clearInterval(progressTicker);
+    progressTicker = null;
   }
 
   async function loadEpisodes() {
     try {
       const data = await fetchJson("/podcast/episodes");
-      renderEpisodes(data.episodes || []);
-      populateEpisodeSelectors(data.episodes || []);
+      latestEpisodes = data.episodes || [];
+      renderEpisodes(latestEpisodes);
+      populateEpisodeSelectors(latestEpisodes);
+
+      const anyInProgress = latestEpisodes.some((ep) => IN_PROGRESS_EPISODE_STATUSES.has(ep.status));
+      if (anyInProgress) {
+        startProgressTicker();
+        if (!episodePollTimer) {
+          episodePollTimer = setTimeout(() => {
+            episodePollTimer = null;
+            loadEpisodes();
+          }, 4000);
+        }
+      } else {
+        stopProgressTicker();
+      }
     } catch (e) {
       document.getElementById("episode-list").innerHTML =
         `<p class="ps-empty">Failed to load episodes: ${escapeHtml(e.message)}</p>`;

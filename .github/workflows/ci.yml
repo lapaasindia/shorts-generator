@@ -20,7 +20,25 @@ jobs:
           pip install -r requirements-web.txt
       - name: Compile Python
         run: |
-          python -m py_compile main.py web_app.py wsgi.py shorts_generator/*.py shorts_generator/local/*.py
+          python -m compileall -q \
+            main.py web_app.py wsgi.py package_bootstrap.py \
+            local podcast backend
+
+  reelmaker-frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
 
   docker-build:
     runs-on: ubuntu-latest

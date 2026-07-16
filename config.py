@@ -6,7 +6,7 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-BASE_DIR = Path(__file__).resolve().parents[1]
+BASE_DIR = Path(__file__).resolve().parent
 
 
 def _settings_file() -> Path:
@@ -38,6 +38,8 @@ def reload_app_settings() -> None:
     global _APP_SETTINGS
     global MUAPI_API_KEY, TRANSCRIBER_PROVIDER, OPENAI_API_KEY, GEMINI_API_KEY
     global LLM_PROVIDER, SARVAM_API_KEY, WEB_PIPELINE_MODE, PODCAST_AI_PROVIDER
+    global META_APP_ID, META_APP_SECRET, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET
+    global PUBLIC_BASE_URL, META_GRAPH_VERSION
 
     _APP_SETTINGS = _load_app_settings()
     MUAPI_API_KEY = _setting("MUAPI_API_KEY")
@@ -48,6 +50,19 @@ def reload_app_settings() -> None:
     SARVAM_API_KEY = _setting("SARVAM_API_KEY")
     WEB_PIPELINE_MODE = _setting("WEB_PIPELINE_MODE", "local").lower()
     PODCAST_AI_PROVIDER = _setting("PODCAST_AI_PROVIDER", "openai").lower()
+    META_APP_ID = _setting("META_APP_ID")
+    META_APP_SECRET = _setting("META_APP_SECRET")
+    GOOGLE_CLIENT_ID = _setting("GOOGLE_CLIENT_ID")
+    GOOGLE_CLIENT_SECRET = _setting("GOOGLE_CLIENT_SECRET")
+    PUBLIC_BASE_URL = _setting("PUBLIC_BASE_URL")
+    META_GRAPH_VERSION = _setting("META_GRAPH_VERSION", "v21.0")
+    for name in (
+        "META_APP_ID", "META_APP_SECRET", "GOOGLE_CLIENT_ID",
+        "GOOGLE_CLIENT_SECRET", "PUBLIC_BASE_URL", "META_GRAPH_VERSION",
+    ):
+        value = globals()[name]
+        if value:
+            os.environ[name] = value
 
 
 MUAPI_BASE_URL = os.getenv("MUAPI_BASE_URL", "https://api.muapi.ai/api/v1").rstrip("/")

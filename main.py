@@ -8,6 +8,10 @@ import argparse
 import json
 import sys
 
+from package_bootstrap import ensure_package_alias
+
+ensure_package_alias()
+
 # Windows uses 'charmap' by default, which can't encode Unicode characters
 # like →. Reconfigure stdout/stderr to UTF-8 so output works on all platforms.
 if hasattr(sys.stdout, "reconfigure"):

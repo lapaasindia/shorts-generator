@@ -29,10 +29,15 @@ from flask import (
 )
 from werkzeug.exceptions import RequestEntityTooLarge
 from werkzeug.utils import secure_filename
-from urllib.parse import quote as requests_quote, urlparse
+from urllib.parse import urlparse
+from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 
 # Load .env before anything else
 load_dotenv(Path(__file__).resolve().parent / ".env")
+
+from package_bootstrap import ensure_package_alias
+
+ensure_package_alias()
 
 import shorts_generator.config as generator_config
 from shorts_generator import generate_shorts
@@ -53,8 +58,29 @@ UPLOAD_EXTENSIONS = {
     ".mp3", ".wav", ".m4a", ".aac",
 }
 
+
+def _load_or_create_secret_key() -> str:
+    configured = os.getenv("SECRET_KEY", "").strip()
+    if configured:
+        return configured
+    key_file = DATA_DIR / ".session_secret"
+    try:
+        saved = key_file.read_text(encoding="utf-8").strip()
+        if saved:
+            return saved
+    except OSError:
+        pass
+    generated = secrets.token_hex(32)
+    key_file.write_text(generated, encoding="utf-8")
+    try:
+        key_file.chmod(0o600)
+    except OSError:
+        pass
+    return generated
+
+
 app = Flask(__name__)
-app.secret_key = os.getenv("SECRET_KEY") or secrets.token_hex(32)
+app.secret_key = _load_or_create_secret_key()
 app.config.update(
     MAX_CONTENT_LENGTH=int(os.getenv("WEB_MAX_UPLOAD_MB", "2048")) * 1024 * 1024,
     SESSION_COOKIE_HTTPONLY=True,
@@ -173,6 +199,16 @@ def login_required(view):
     return wrapped
 
 
+def admin_required(view):
+    @wraps(view)
+    @login_required
+    def wrapped(*args, **kwargs):
+        if not _current_user_is_admin():
+            return jsonify({"error": "Workspace admin access is required."}), 403
+        return view(*args, **kwargs)
+    return wrapped
+
+
 # ── Workspace setup settings ─────────────────────────────────────────────────
 
 def _load_app_settings() -> Dict:
@@ -220,6 +256,11 @@ def _refresh_runtime_config() -> None:
     except Exception:
         pass
 
+
+def _social_setting(name: str) -> str:
+    settings = _load_app_settings()
+    return str(settings.get(name) or os.getenv(name, "") or "").strip()
+
     try:
         from shorts_generator.local import transcriber as local_transcriber
 
@@ -238,6 +279,12 @@ def _settings_state() -> Dict:
         "llm_provider": generator_config.LLM_PROVIDER,
         "openai_key_saved": _has_config_value("OPENAI_API_KEY"),
         "gemini_key_saved": _has_config_value("GEMINI_API_KEY"),
+        "meta_app_id_saved": bool(_social_setting("META_APP_ID")),
+        "meta_app_secret_saved": bool(_social_setting("META_APP_SECRET")),
+        "google_client_id_saved": bool(_social_setting("GOOGLE_CLIENT_ID")),
+        "google_client_secret_saved": bool(_social_setting("GOOGLE_CLIENT_SECRET")),
+        "public_base_url": _social_setting("PUBLIC_BASE_URL"),
+        "meta_graph_version": _social_setting("META_GRAPH_VERSION") or social_publish.GRAPH_VERSION,
     }
 
 
@@ -251,7 +298,7 @@ def _transcriber_status() -> tuple[bool, str]:
 def _ai_status() -> tuple[bool, str]:
     provider = generator_config.LLM_PROVIDER or "heuristic"
     if provider == "heuristic":
-        return False, "heuristic (add OpenAI or Gemini for AI ranking)"
+        return True, "heuristic (offline fallback)"
     if provider == "openai" and not generator_config.OPENAI_API_KEY:
         return False, "openai needs OPENAI_API_KEY"
     if provider == "gemini" and not generator_config.GEMINI_API_KEY:
@@ -619,6 +666,13 @@ def serve_manifest():
     return response
 
 
+@app.route("/favicon.ico")
+@app.route("/apple-touch-icon.png")
+@app.route("/apple-touch-icon-precomposed.png")
+def serve_app_icon():
+    return send_from_directory(app.static_folder, "icon-192.png")
+
+
 @app.route("/sw.js")
 def serve_sw():
     response = make_response(send_from_directory(app.static_folder, "sw.js"))
@@ -700,7 +754,7 @@ def status_page():
 
 
 @app.post("/settings/youtube-cookies")
-@login_required
+@admin_required
 def save_youtube_cookies():
     cookies_text = (request.form.get("cookies_text") or "").strip()
     if not cookies_text:
@@ -720,7 +774,7 @@ def save_youtube_cookies():
 
 
 @app.post("/settings/youtube-api")
-@login_required
+@admin_required
 def save_youtube_api_settings():
     mode = (request.form.get("web_pipeline_mode") or "local").strip().lower()
     if mode not in {"local", "api", "auto"}:
@@ -750,7 +804,7 @@ def save_youtube_api_settings():
 
 
 @app.post("/settings/processing")
-@login_required
+@admin_required
 def save_processing_settings():
     transcriber_submitted = "transcriber_provider" in request.form or "sarvam_api_key" in request.form
     llm_submitted = "llm_provider" in request.form or "openai_api_key" in request.form or "gemini_api_key" in request.form
@@ -822,6 +876,67 @@ def save_processing_settings():
         "status_page",
         settings="Processing settings saved.",
         _anchor="setup-ai-highlights",
+    ))
+
+
+@app.post("/settings/social")
+@admin_required
+def save_social_settings():
+    meta_app_id = (request.form.get("meta_app_id") or "").strip()
+    meta_app_secret = (request.form.get("meta_app_secret") or "").strip()
+    google_client_id = (request.form.get("google_client_id") or "").strip()
+    google_client_secret = (request.form.get("google_client_secret") or "").strip()
+    public_base_url = (request.form.get("public_base_url") or "").strip().rstrip("/")
+
+    existing_meta_id = _social_setting("META_APP_ID")
+    existing_meta_secret = _social_setting("META_APP_SECRET")
+    existing_google_id = _social_setting("GOOGLE_CLIENT_ID")
+    existing_google_secret = _social_setting("GOOGLE_CLIENT_SECRET")
+
+    if bool(meta_app_id or existing_meta_id) != bool(meta_app_secret or existing_meta_secret):
+        return redirect(url_for(
+            "status_page",
+            settings_error="Meta App ID and Meta App Secret are both required.",
+            _anchor="setup-instagram-publishing",
+        ))
+    if bool(google_client_id or existing_google_id) != bool(google_client_secret or existing_google_secret):
+        return redirect(url_for(
+            "status_page",
+            settings_error="Google Client ID and Client Secret are both required.",
+            _anchor="setup-youtube-publishing",
+        ))
+    if public_base_url:
+        parsed = urlparse(public_base_url)
+        is_local = parsed.hostname in {"127.0.0.1", "localhost"}
+        if not parsed.netloc or (parsed.scheme != "https" and not (is_local and parsed.scheme == "http")):
+            return redirect(url_for(
+                "status_page",
+                settings_error="Public app URL must use HTTPS (localhost may use HTTP).",
+                _anchor="setup-instagram-publishing",
+            ))
+
+    updates = {}
+    for key, value in {
+        "META_APP_ID": meta_app_id,
+        "META_APP_SECRET": meta_app_secret,
+        "GOOGLE_CLIENT_ID": google_client_id,
+        "GOOGLE_CLIENT_SECRET": google_client_secret,
+        "PUBLIC_BASE_URL": public_base_url,
+    }.items():
+        if value:
+            updates[key] = value
+    if not updates:
+        return redirect(url_for(
+            "status_page",
+            settings_error="Enter OAuth credentials or a public app URL before saving.",
+            _anchor="setup-instagram-publishing",
+        ))
+
+    _save_app_settings(updates)
+    return redirect(url_for(
+        "status_page",
+        settings="Social OAuth settings saved. You can now connect accounts from Social Connects.",
+        _anchor="setup-instagram-publishing",
     ))
 
 
@@ -940,6 +1055,14 @@ def index():
         reel_templates=list_templates(),
         max_upload_mb=app.config["MAX_CONTENT_LENGTH"] // (1024 * 1024),
     )
+
+
+@app.get("/reelmaker")
+@login_required
+def reelmaker_studio():
+    """Open the merged ReelMaker dashboard without hard-coding its deployment host."""
+    dashboard_url = os.getenv("REELMAKER_FRONTEND_URL", "http://127.0.0.1:3100").strip()
+    return redirect(dashboard_url or "http://127.0.0.1:3100")
 
 
 @app.get("/api/templates")
@@ -1080,6 +1203,16 @@ def _load_social_connections() -> Dict:
 
 def _save_social_connections(data: Dict) -> None:
     SOCIAL_CONNECTIONS_FILE.write_text(json.dumps(data, indent=2))
+    try:
+        SOCIAL_CONNECTIONS_FILE.chmod(0o600)
+    except OSError:
+        pass
+
+
+def _safe_social_error(exc: Exception) -> str:
+    message = str(exc)
+    message = re.sub(r"(?i)(client_secret|access_token|refresh_token)=([^&\s]+)", r"\1=[redacted]", message)
+    return message[:500] or "The provider rejected the connection."
 
 
 def _public_connections() -> Dict:
@@ -1174,8 +1307,12 @@ def _analyze_post_performance(post: Dict) -> Dict:
 
 
 def _oauth_redirect_uri(platform: str) -> str:
-    base = os.getenv("PUBLIC_BASE_URL", request.host_url.rstrip("/"))
+    base = _social_setting("PUBLIC_BASE_URL") or request.host_url.rstrip("/")
     return f"{base}/oauth/{platform}/callback"
+
+
+def _oauth_serializer() -> URLSafeTimedSerializer:
+    return URLSafeTimedSerializer(app.secret_key, salt="social-oauth-v1")
 
 
 @app.get("/api/social/connections")
@@ -1201,30 +1338,41 @@ def connect_social():
                 "See SOCIAL_SETUP.md to add OAuth credentials."
             ),
         }), 400
-    state = secrets.token_urlsafe(24)
-    session[f"oauth_state_{platform}"] = state
+    # The signed state is intentionally independent of the browser session.
+    # That lets the consent screen open in Safari and still return safely when
+    # the Shorts Console itself is running as an installed app/in-app browser.
+    state = _oauth_serializer().dumps({
+        "platform": platform,
+        "user": _current_user(),
+        "nonce": secrets.token_urlsafe(12),
+    })
     try:
         url = social_publish.build_auth_url(platform, _oauth_redirect_uri(platform), state)
     except social_publish.SocialError as exc:
         return jsonify({"error": str(exc)}), 400
-    return jsonify({"ok": True, "auth_url": url})
+    safari_url = url.replace("https://", "x-safari-https://", 1) if url.startswith("https://") else url
+    return jsonify({"ok": True, "auth_url": url, "safari_auth_url": safari_url})
 
 
 @app.get("/oauth/<platform>/callback")
-@login_required
 def oauth_callback(platform: str):
     if platform not in ("youtube", "instagram", "facebook"):
         return redirect(url_for("index") + "#social")
     error = request.args.get("error")
     if error:
-        return redirect(url_for("index") + f"#social?error={error}")
+        return render_template("oauth_complete.html", platform=platform, error=error), 400
     state = request.args.get("state")
-    expected = session.pop(f"oauth_state_{platform}", None)
-    if not state or state != expected:
-        return redirect(url_for("index") + "#social?error=state_mismatch")
+    try:
+        state_data = _oauth_serializer().loads(state or "", max_age=900)
+    except SignatureExpired:
+        return render_template("oauth_complete.html", platform=platform, error="This connection link expired. Start again from Shorts Console."), 400
+    except BadSignature:
+        return render_template("oauth_complete.html", platform=platform, error="The connection state could not be verified."), 400
+    if state_data.get("platform") != platform:
+        return render_template("oauth_complete.html", platform=platform, error="The connection state did not match this platform."), 400
     code = request.args.get("code")
     if not code:
-        return redirect(url_for("index") + "#social?error=no_code")
+        return render_template("oauth_complete.html", platform=platform, error="The provider did not return an authorization code."), 400
     try:
         conn = social_publish.exchange_code(platform, code, _oauth_redirect_uri(platform))
         with _social_lock:
@@ -1232,8 +1380,8 @@ def oauth_callback(platform: str):
             connections[platform] = conn
             _save_social_connections(connections)
     except Exception as exc:  # noqa: BLE001 — surface any provider error to the UI
-        return redirect(url_for("index") + f"#social?error={requests_quote(str(exc))}")
-    return redirect(url_for("index") + "#social?connected=" + platform)
+        return render_template("oauth_complete.html", platform=platform, error=_safe_social_error(exc)), 400
+    return render_template("oauth_complete.html", platform=platform, error=None)
 
 
 @app.post("/api/social/disconnect")
