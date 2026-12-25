@@ -121,10 +121,23 @@ def _load_users() -> Dict:
     return {}
 
 def _save_users(users: Dict) -> None:
-    USERS_FILE.write_text(json.dumps(users, indent=2), encoding="utf-8")
+    # Replaced in one step, so nobody can read a half-written list.
+    draft = USERS_FILE.with_name(f"{USERS_FILE.name}.{secrets.token_hex(4)}.tmp")
+    draft.write_text(json.dumps(users, indent=2), encoding="utf-8")
+    os.replace(draft, USERS_FILE)
 
 def _users_exist() -> bool:
-    return bool(_load_users())
+    """A list that is there but cannot be read counts as having users.
+
+    Otherwise a damaged file would reopen first-time setup, and the next
+    visitor would become the admin.
+    """
+    if not USERS_FILE.exists():
+        return False
+    try:
+        return bool(json.loads(USERS_FILE.read_text(encoding="utf-8")))
+    except Exception:
+        return True
 
 def _normalize_email(email: str) -> str:
     return email.strip().lower()
@@ -961,6 +974,15 @@ def me():
 
 @app.route("/register", methods=["GET", "POST"])
 def register():
+    # A visitor may only create the very first account. After that, the admin
+    # adds people from System Status.
+    adding = _users_exist()
+    if adding and not _current_user_is_admin():
+        return render_template(
+            "login.html", mode="login",
+            error="New accounts are created by your workspace admin.",
+        ), 403
+
     error = None
     success = None
     form_email = ""
@@ -1003,6 +1025,11 @@ def register():
                     "role": "admin" if not users else "member",
                 }
                 _save_users(users)
+                if adding:
+                    return render_template(
+                        "login.html", mode="register", users_exist=True,
+                        success=f"Account created for {email}. Send them the password you chose.",
+                    )
                 session.clear()
                 session.permanent = True
                 session["user"] = username

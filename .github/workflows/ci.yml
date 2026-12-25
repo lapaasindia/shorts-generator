@@ -23,6 +23,8 @@ jobs:
           python -m compileall -q \
             main.py web_app.py wsgi.py package_bootstrap.py \
             local podcast backend
+      - name: Test who may sign up
+        run: python -m unittest tests.test_sign_up
 
   reelmaker-frontend:
     runs-on: ubuntu-latest

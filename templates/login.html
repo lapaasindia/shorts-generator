@@ -100,6 +100,8 @@
         border:1px solid rgba(255,107,94,.3);border-radius:8px;background:rgba(255,107,94,.06);
         color:var(--coral);font-size:12px;font-weight:700;line-height:1.45;}
       .error-box::before{content:"⚠";flex-shrink:0;font-size:14px;}
+      .success-box{padding:12px 14px;border:1px solid var(--accent);border-radius:8px;
+        color:var(--accent);font-size:12px;font-weight:700;line-height:1.45;}
 
       .pw-strength{display:grid;gap:5px;margin-top:-6px;}
       .strength-bars{display:flex;gap:4px;}
@@ -144,17 +146,24 @@
 
         {% if mode == 'register' %}
         <div class="form-heading">
-          <span class="form-kicker">{% if not users_exist %}First-time setup{% else %}New account{% endif %}</span>
+          {% if users_exist %}
+          <span class="form-kicker">Workspace admin</span>
+          <h1 class="form-title">Add a person</h1>
+          <p class="form-desc">Choose a password for them. They can sign in with it straight away.</p>
+          {% else %}
+          <span class="form-kicker">First-time setup</span>
           <h1 class="form-title">Create your account</h1>
           <p class="form-desc">Set up your Shorts Console workspace to get started.</p>
+          {% endif %}
         </div>
         <form class="form-card" method="post" action="/register" autocomplete="off">
           {% if error %}<div class="error-box">{{ error }}</div>{% endif %}
+          {% if success %}<div class="success-box" role="status">{{ success }}</div>{% endif %}
           <div class="field">
             <label for="display">Display name</label>
             <div class="input-wrap">
               <span class="input-icon">☺</span>
-              <input id="display" name="display" type="text" placeholder="Your name" autocomplete="name"
+              <input id="display" name="display" type="text" placeholder="{% if users_exist %}Their{% else %}Your{% endif %} name" autocomplete="name"
                      value="{{ form_display or '' }}" required>
             </div>
           </div>
@@ -165,7 +174,7 @@
               <input id="email" name="email" type="email" placeholder="you@example.com"
                      autocomplete="email" required value="{{ form_email or '' }}">
             </div>
-            <span class="field-hint">You can sign in with this email later</span>
+            <span class="field-hint">{% if users_exist %}They{% else %}You{% endif %} can sign in with this email later</span>
           </div>
           <div class="field-row">
             <div class="field">
@@ -197,7 +206,7 @@
             Create account <span class="btn-arr">→</span>
           </button>
           {% if users_exist %}
-          <div class="alt-link">Already have an account? <a href="/login">Sign in</a></div>
+          <div class="alt-link"><a href="/status">Back to System Status</a></div>
           {% else %}
           <div class="alt-link">This is the first account — it becomes the workspace admin.</div>
           {% endif %}
@@ -238,8 +247,7 @@
           <button class="submit-btn" type="submit">
             Sign in <span class="btn-arr">→</span>
           </button>
-          <div class="divider">or</div>
-          <div class="alt-link">New here? <a href="/register">Create an account</a></div>
+          <div class="alt-link">Need an account? Ask your workspace admin.</div>
         </form>
         {% endif %}
 

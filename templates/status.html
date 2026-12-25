@@ -20,7 +20,7 @@
       .brand{font-family:"Iowan Old Style",Georgia,serif;font-style:italic;font-weight:900;
         font-size:24px;color:var(--white);text-decoration:none;}
       .brand span{color:var(--accent);}
-      .back{font-size:12px;color:var(--accent);text-decoration:none;font-weight:800;}
+      .back{font-size:12px;color:var(--accent);text-decoration:none;font-weight:800;white-space:nowrap;}
       h1{font-family:"Iowan Old Style",Georgia,serif;font-style:italic;font-size:32px;
         font-weight:900;margin:18px 0 4px;}
       .sub{font-size:13px;color:var(--muted);margin-bottom:28px;}
@@ -93,7 +93,7 @@
         <a class="back" href="/">← Back to app</a>
       </div>
       <h1>System Status</h1>
-      <p class="sub">Live health of your Shorts Console deployment.</p>
+      <p class="sub">Live health of your Shorts Console deployment.{% if is_admin %} <a class="back" href="{{ url_for('register') }}">Add a person</a>{% endif %}</p>
 
       {% set all_ok = checks | selectattr(1) | list | length == checks | length %}
       <div class="overall"><span class="dot"></span>{{ "All systems operational" if all_ok else "Operational · some optional features need setup" }}</div>
