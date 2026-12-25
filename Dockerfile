@@ -9,7 +9,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
+# `upgrade` takes Debian security fixes that the base image does not have yet.
 RUN apt-get update \
+    && apt-get upgrade -y \
     && apt-get install -y --no-install-recommends \
         ca-certificates \
         curl \
@@ -18,8 +20,8 @@ RUN apt-get update \
         libglib2.0-0 \
     && rm -rf /var/lib/apt/lists/*
 
-COPY requirements.txt requirements-web.txt requirements-local.txt ./
-RUN pip install --no-cache-dir -r requirements-local.txt gunicorn
+COPY requirements.txt requirements-web.txt requirements-local.txt constraints.txt ./
+RUN pip install --no-cache-dir -r requirements-local.txt gunicorn -c constraints.txt
 
 COPY . .
 

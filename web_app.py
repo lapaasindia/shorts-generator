@@ -17,6 +17,7 @@ from typing import Dict, Optional
 
 from dotenv import load_dotenv
 from flask import (
+    abort,
     Flask,
     jsonify,
     make_response,
@@ -363,6 +364,10 @@ def _no_cache_html(response):
         response.headers["Pragma"] = "no-cache"
         response.headers["Expires"] = "0"
     return response
+
+
+# Job ids are the first 12 hex characters of a uuid4 (see create_job).
+JOB_ID_RE = re.compile(r"[0-9a-f]{12}")
 
 
 def _job_dir(job_id: str) -> Path:
@@ -1180,6 +1185,10 @@ def get_job(job_id: str):
 @app.get("/media/<job_id>/<path:filename>")
 @login_required
 def media(job_id: str, filename: str):
+    # job_id comes from the URL. Without this check, `..` would turn the job
+    # folder into DATA_DIR, which holds the user list, keys and tokens.
+    if not JOB_ID_RE.fullmatch(job_id):
+        abort(404)
     job_dir = _job_dir(job_id).resolve()
     return send_from_directory(job_dir, filename, as_attachment=False)
 
